@@ -1,14 +1,16 @@
 @PACKAGE_INIT@
 
+include("${CMAKE_CURRENT_LIST_DIR}/package.cmake")
+
 set(_SDK_LIBRARIES "@SDK_LIBRARIES@")
 
-foreach(NAME IN LISTS SDK_LIBRARIES)
+foreach(NAME IN LISTS _SDK_LIBRARIES)
     if(NOT TARGET Sensus::${NAME})
         add_library(Sensus::${NAME} SHARED IMPORTED)
 
         set_target_properties(Sensus::${NAME} PROPERTIES
             IMPORTED_IMPLIB
-                "${PACKAGE_PREFIX_DIR}/Lib/ARM/${NAME}.lib"
+                "${PACKAGE_PREFIX_DIR}/Lib/arm/${NAME}.lib"
 
             INTERFACE_INCLUDE_DIRECTORIES
                 "${PACKAGE_PREFIX_DIR}/Include"
