@@ -20,9 +20,11 @@ cmake --build build
 ```
 
 ### Qt headers
-The Qt sample needs the Qt 5.1.0 headers
+The Qt samples need the Qt 5.1.0 headers
 
-Download [qtbase-opensource-src-5.1.0.zip](https://download.qt.io/archive/qt/5.1/5.1.0/submodules/qtbase-opensource-src-5.1.0.zip) and extract it to `C:\Qt\5.1.0`.
+Download these and extract them to `C:\Qt\5.1.0`:
+- [qtbase-opensource-src-5.1.0.zip](https://download.qt.io/archive/qt/5.1/5.1.0/submodules/qtbase-opensource-src-5.1.0.zip)
+- [qtdeclarative-opensource-src-5.1.0.zip](https://download.qt.io/archive/qt/5.1/5.1.0/submodules/qtdeclarative-opensource-src-5.1.0.zip) (QML)
 
 To use Qt in your own target, link `Sensus::QtHeaders` and the libraries you need, like `Sensus::Qt5Core`. See `samples/qt/CMakeLists.txt` for the other flags. `Q_OBJECT` isn't supported yet, it needs the 5.1.0 version of `moc`.
 

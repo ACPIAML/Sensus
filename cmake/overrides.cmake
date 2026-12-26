@@ -12,8 +12,15 @@ set(CMAKE_C_STANDARD_LIBRARIES_INIT "\"${CE_LIB_DIR}/coredll.lib\"")
 set(CMAKE_CXX_STANDARD_LIBRARIES_INIT "\"${CE_LIB_DIR}/coredll.lib\"")
 
 
-    set(CMAKE_C_LINK_EXECUTABLE
-        "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> <LINK_FLAGS> <LINK_LIBRARIES>")
+set(CMAKE_C_LINK_EXECUTABLE
+    "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> <LINK_FLAGS> <LINK_LIBRARIES>")
 
-    set(CMAKE_CXX_LINK_EXECUTABLE
-        "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> <LINK_FLAGS> <LINK_LIBRARIES>")
+set(CMAKE_CXX_LINK_EXECUTABLE
+    "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> <LINK_FLAGS> <LINK_LIBRARIES>")
+    
+# a new build folder gets its flags from _INIT, an existing one has them cached already
+string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
+if (DEFINED CMAKE_CXX_FLAGS)
+    string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
+endif()
+add_compile_options(/GR-)

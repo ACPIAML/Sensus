@@ -22,11 +22,21 @@ message(STATUS "SDK:          ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}")
 include_directories("include")
 
 include(cmake/qt.cmake)
+include(cmake/package.cmake)
 
 # now the actual things
 add_subdirectory("def")
 add_subdirectory("crt")
+add_subdirectory("qt-sdk")
 add_subdirectory("samples")
+add_subdirectory("tools")
+
+# for some testing stuff I have available
+file(GLOB APPS "apps/*/CMakeLists.txt")
+foreach(APP_FILE ${APPS})
+    get_filename_component(APP_DIR "${APP_FILE}" DIRECTORY)
+    add_subdirectory("${APP_DIR}")
+endforeach()
 
 # our end goal is to generate a full CMake package
 include(CMakePackageConfigHelpers)
@@ -38,4 +48,5 @@ configure_package_config_file(
 )
 
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/SensusConfig.cmake" DESTINATION Lib/cmake/Sensus)
+install(FILES cmake/package.cmake cmake/utf16.ps1 DESTINATION Lib/cmake/Sensus)
 install(DIRECTORY include/ DESTINATION Include)

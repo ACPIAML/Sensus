@@ -5,7 +5,10 @@
 set(SENSUS_QT_VERSION "5.1.0")
 set(SENSUS_QT_DIR "C:/Qt/5.1.0/qtbase-opensource-src-5.1.0" CACHE PATH "Qt 5.1.0 folder (the one with include in it)")
 
+set(SENSUS_QTDECLARATIVE_DIR "C:/Qt/5.1.0/qtdeclarative-opensource-src-5.1.0" CACHE PATH "Qt 5.1.0 QML folder (the one with include in it)")
+
 set(_QT_INCLUDE "${SENSUS_QT_DIR}/include")
+set(_QML_INCLUDE "${SENSUS_QTDECLARATIVE_DIR}/include")
 
 # Qt keeps its private headers in a folder named after the version
 if (NOT EXISTS "${_QT_INCLUDE}/QtCore/QtCore")
@@ -16,7 +19,14 @@ elseif (NOT IS_DIRECTORY "${_QT_INCLUDE}/QtCore/${SENSUS_QT_VERSION}")
     message(FATAL_ERROR "Must be Qt ${SENSUS_QT_VERSION}, which ${SENSUS_QT_DIR} is not")
 endif()
 
+if (NOT EXISTS "${_QML_INCLUDE}/QtQml/QtQml")
+    message(FATAL_ERROR "Qt QML headers not found in ${SENSUS_QTDECLARATIVE_DIR} (see README.md)")
+elseif (NOT IS_DIRECTORY "${_QML_INCLUDE}/QtQml/${SENSUS_QT_VERSION}")
+    message(FATAL_ERROR "Must be Qt ${SENSUS_QT_VERSION}, which ${SENSUS_QTDECLARATIVE_DIR} is not")
+endif()
+
 message(STATUS "Qt headers:   ${_QT_INCLUDE}")
+message(STATUS "QML headers:  ${_QML_INCLUDE}")
 
 # These are normally generated when Qt is built
 set(_QT_GENERATED "${CMAKE_BINARY_DIR}/qt")
@@ -42,13 +52,13 @@ file(CONFIGURE OUTPUT "${_QT_GENERATED}/ceconfig.h" CONTENT "")
 add_library(SensusQtHeaders INTERFACE)
 add_library(Sensus::QtHeaders ALIAS SensusQtHeaders)
 
-function(qt_module NAME)
+function(qt_module INCLUDE NAME)
     set(CONTENT "")
     foreach(DEPENDENCY ${ARGN})
         string(APPEND CONTENT "#include <${DEPENDENCY}/${DEPENDENCY}>\n")
     endforeach()
     file(CONFIGURE OUTPUT "${_QT_GENERATED}/${NAME}/${NAME}Depends" CONTENT "${CONTENT}")
-    target_include_directories(SensusQtHeaders INTERFACE "${_QT_INCLUDE}/${NAME}")
+    target_include_directories(SensusQtHeaders INTERFACE "${INCLUDE}/${NAME}")
 endfunction()
 
 # Generated files first
@@ -56,17 +66,20 @@ target_include_directories(SensusQtHeaders BEFORE INTERFACE
     "${_QT_GENERATED}"
     "${_QT_GENERATED}/QtCore"
     "${_QT_INCLUDE}"
+    "${_QML_INCLUDE}"
 )
 
-qt_module(QtCore)
-qt_module(QtConcurrent QtCore)
-qt_module(QtGui QtCore)
-qt_module(QtNetwork QtCore)
-qt_module(QtSql QtCore)
-qt_module(QtTest QtCore)
-qt_module(QtXml QtCore)
-qt_module(QtWidgets QtCore QtGui)
-qt_module(QtOpenGL QtCore QtGui QtWidgets)
+qt_module("${_QT_INCLUDE}" QtCore)
+qt_module("${_QT_INCLUDE}" QtConcurrent QtCore)
+qt_module("${_QT_INCLUDE}" QtGui QtCore)
+qt_module("${_QT_INCLUDE}" QtNetwork QtCore)
+qt_module("${_QT_INCLUDE}" QtSql QtCore)
+qt_module("${_QT_INCLUDE}" QtTest QtCore)
+qt_module("${_QT_INCLUDE}" QtXml QtCore)
+qt_module("${_QT_INCLUDE}" QtWidgets QtCore QtGui)
+qt_module("${_QT_INCLUDE}" QtOpenGL QtCore QtGui QtWidgets)
+qt_module("${_QML_INCLUDE}" QtQml QtCore QtNetwork)
+qt_module("${_QML_INCLUDE}" QtQuick QtCore QtGui QtQml)
 
 # The car has the release DLLs, so this is set for Debug builds too
 target_compile_definitions(SensusQtHeaders INTERFACE UNICODE _UNICODE QT_NO_DEBUG)

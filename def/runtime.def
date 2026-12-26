@@ -5,3 +5,7 @@ EXPORTS
     wcslen @63 NONAME
     strcmp @1065 NONAME
     strlen @1068 NONAME
+    __rt_sdiv @2005 NONAME
+    __rt_udiv @2008 NONAME
+    ??2@YAPAXI@Z @1095 NONAME
+    ??3@YAXPAX@Z @1094 NONAME

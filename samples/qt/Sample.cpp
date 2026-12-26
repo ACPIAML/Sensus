@@ -8,8 +8,7 @@
 
 #include <QtGui/QtGui>
 #include <windows.h>
-
-#include "QtVictoriaIF.h"
+#include <sensus/QtVictoriaIF.h>
 
 #define SCREEN_WIDTH    768
 #define SCREEN_HEIGHT   1024
