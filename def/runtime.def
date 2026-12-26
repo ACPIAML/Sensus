@@ -9,3 +9,6 @@ EXPORTS
     __rt_udiv @2008 NONAME
     ??2@YAPAXI@Z @1095 NONAME
     ??3@YAXPAX@Z @1094 NONAME
+    malloc @1041 NONAME
+    free @1018 NONAME
+    _snwprintf @1096 NONAME

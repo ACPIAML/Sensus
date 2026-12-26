@@ -294,4 +294,5 @@ extern const wchar_t *const MonitorLogFile = L\"\\\\UH10\\\\${TARGET}.txt\";
 ")
     target_sources(${TARGET} PRIVATE "${NAME_FILE}")
     target_compile_definitions(${TARGET} PRIVATE "APP_NAME=\"${NAME}\"")
-    target_link_libraries(${TARGET} Sensus::Monitor)  nbm  bnvghendfunction()
+    target_link_libraries(${TARGET} Sensus::Monitor)
+endfunction()

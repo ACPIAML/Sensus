@@ -1,5 +1,5 @@
 /**
- * @file include\sensus\drf.h
+ * @file include\sensus\DRF.h
  * @brief DRF.DLL
  */
 
