@@ -7,14 +7,8 @@
 #include <sensus/monitor.h>
 #include <sensus/drf.h>
 
-static bool DumpDevice(LPCWSTR deviceName, LPCWSTR outputFile) {
-    Monitor::Print(">> Dumping %ls to %ls\n", deviceName, outputFile);
-    HANDLE hDevice = CreateFileW(deviceName, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-
-    if (hDevice == INVALID_HANDLE_VALUE) {
-        Monitor::Print("Opening %ls failed!!! LastError = 0x%08x\n", deviceName, GetLastError());
-        return false;
-    }
+static bool DumpDevice(HANDLE hDevice, LPCWSTR outputFile) {
+    Monitor::Print(">> Dumping to %ls\n", outputFile);
 
     Monitor::Print("Got handle to device %p\n", hDevice);
 
@@ -31,7 +25,6 @@ static bool DumpDevice(LPCWSTR deviceName, LPCWSTR outputFile) {
     HANDLE hOutput = CreateFileW(outputFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
     if (hOutput == INVALID_HANDLE_VALUE) {
         Monitor::Error("Error creating %ls, go plug a USB drive in (0x%x) and wallow in misery\n", outputFile, GetLastError());
-        CloseHandle(hDevice);
         return false;
     }
 
@@ -78,8 +71,74 @@ static bool DumpDevice(LPCWSTR deviceName, LPCWSTR outputFile) {
     Monitor::Print("Dump is finished (dumped 0x%08x) bytes\n", off);
 
     CloseHandle(hOutput);
-    CloseHandle(hDevice);
     return true;
+}
+
+static bool DumpNor() {
+    HANDLE hDevice = CreateFileW(L"DRF1:", GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+
+    if (hDevice == INVALID_HANDLE_VALUE) {
+        Monitor::Print("Opening failed!!! LastError = 0x%08x\n", GetLastError());
+        return false;
+    }
+
+    // DRF ioctls:
+    // 0xF0000006: lock QSPI
+    // 0xF0000007: unlock QSPI
+    // 0xF0000008: access flash
+    // 0xF0000009: access DRAM
+
+    // first, we dump DRAM.
+    DWORD ret = 0;
+    if (DeviceIoControl(hDevice, 0xF0000009, NULL, 0, NULL, 0, &ret, NULL) == false) {
+        // DRAM is usually the default, so ig continue?
+        Monitor::Warn("DRF1: Access DRAM ioctl failed (0x%08x ret %lu)\n", GetLastError(), ret);
+    }
+
+    // First dump bkupdata
+    if (DumpDevice(hDevice, L"\\UH10\\BKUPDATA.BIN") == false) {
+        if (Monitor::Choose("Yes|No", "Error dumping BKUPDATA. Continue?") == 1) {
+            CloseHandle(hDevice);
+            return false;
+        }
+    }
+
+    // DRF needs to be rewound
+    SetFilePointer(hDevice, 0, NULL, FILE_BEGIN);
+
+    Monitor::Print("Locking QSPI flash...\n");
+
+    if (DeviceIoControl(hDevice, 0xF0000006, NULL, 0, NULL, 0, &ret, NULL) == false) {
+        Monitor::Error("DRF1: failed to lock flash!!! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);        
+        CloseHandle(hDevice);
+        return false;
+    }
+
+    Monitor::Print("QSPI flash is locked!!\n");
+
+    // Switch to accessing NOR
+    if (DeviceIoControl(hDevice, 0xF0000008, NULL, 0, NULL, 0, &ret, NULL) == false) {
+        Monitor::Error("DRF1: failed to access QSPI!!! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);
+        DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL);
+        CloseHandle(hDevice);
+        return false;
+    }
+
+    Monitor::Print("Switched to accessing NOR!!\n");
+
+    if (DumpDevice(hDevice, L"\\UH10\\NOR.BIN") == false) {
+        Monitor::Error("DRF1: failed to dump NOR!\n");
+        DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL);
+        CloseHandle(hDevice);
+        return false;
+    }
+
+    if (DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL) == false) {
+        Monitor::Warn("DRF1: Failed to release QSPI back! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);
+    }
+    
+    CloseHandle(hDevice);
+    return false;
 }
 
 
@@ -95,14 +154,8 @@ void AppMain() {
         }
     }
 
-    if (DumpDevice(L"DRF1:", L"\\UH10\\BKUPDATA.BIN") == false) {
-        if (Monitor::Choose("Yes|No", "Error dumping DRF1. Continue?") == 1) {
-            return;
-        }
-    }
-
-    if (DumpDevice(L"DRF2:", L"\\UH10\\NOR.BIN") == false) {
-        if (Monitor::Choose("Yes|No", "Error dumping DRF2. Continue?") == 1) {
+    if (DumpNor() == false) {
+        if (Monitor::Choose("Yes|No", "Error dumping NOR/BKUPDATA. Continue?") == 1) {
             return;
         }
     }
