@@ -283,14 +283,11 @@ function(sensus_add_package_monitor TARGET)
     get_target_property(MONITOR_DIR Sensus::Monitor SOURCE_DIR)
     sensus_add_package(${TARGET} ${ARGN} DIRECTORIES "${MONITOR_DIR}/qml" "${MONITOR_DIR}/fonts")
 
-    # Monitor is compiled once for all apps, so the names have to come from the app
+    # Monitor is compiled once for all apps, so the name has to come from the app
     string(REPLACE "\\" "\\\\" NAME "${ARG_NAME}")
     set(NAME_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TARGET}-monitor.cpp")
     file(CONFIGURE OUTPUT "${NAME_FILE}" CONTENT
-"#include <windows.h>
-
-extern const char *const MonitorAppName = \"${NAME}\";
-extern const wchar_t *const MonitorLogFile = L\"\\\\UH10\\\\${TARGET}.txt\";
+"extern const char *const MonitorAppName = \"${NAME}\";
 ")
     target_sources(${TARGET} PRIVATE "${NAME_FILE}")
     target_compile_definitions(${TARGET} PRIVATE "APP_NAME=\"${NAME}\"")

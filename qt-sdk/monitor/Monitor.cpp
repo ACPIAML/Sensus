@@ -7,8 +7,12 @@
  * and moves them to and from main.qml.
  */
 
+#include <sensus/app.h>
 #include <sensus/monitor.h>
-#include "Internal.h"
+#include "../app/Log.h"
+
+// Different for every app, sensus_add_package_monitor makes a source file with this
+extern const char *const MonitorAppName;
 
 #define MAX_LINES       1000    // older lines are removed
 #define MAX_QUEUE       500     // Print waits for the screen when it's this far ahead
@@ -47,24 +51,15 @@ namespace {
         HANDLE thread;
 
         // Only used by the GUI thread
-        QQuickView *view;
         QStandardItemModel lines;
         QString line; // the last one, which is still being written
         bool lineEnded;
         bool lineRestarted;
         bool questionShown;
-        DWORD lastFlush;
     };
 
     // A pointer because minicrt doesn't run constructors for globals
     State *g;
-    HANDLE g_file = INVALID_HANDLE_VALUE;
-
-    void WriteToFile(const QString &text) {
-        DWORD written;
-        QByteArray data = QString(text).replace(QLatin1Char('\n'), QLatin1String("\r\n")).toUtf8();
-        if (g_file != INVALID_HANDLE_VALUE) WriteFile(g_file, data.constData(), data.size(), &written, NULL);
-    }
 
     bool IsClosing() {
         return WaitForSingleObject(g->closing, 0) == WAIT_OBJECT_0;
@@ -172,23 +167,17 @@ namespace {
             const Output &output = queue.at(i);
             if (output.color) {
                 ShowText(output.text, output.color);
-                WriteToFile(output.text);
+                SensusLog::Text(output.text);
             } else {
                 g->lines.removeRows(0, g->lines.rowCount());
                 g->lineEnded = g->lineRestarted = false;
             }
         }
-
-        // Flushing is slow on USB drives, so not every time
-        if (GetTickCount() - g->lastFlush >= 1000 && g_file != INVALID_HANDLE_VALUE) {
-            FlushFileBuffers(g_file);
-            g->lastFlush = GetTickCount();
-        }
     }
 
     void UpdateQuestion() {
         QMutexLocker locker(&g->lock);
-        QObject *root = g->view->rootObject();
+        QObject *root = SensusApp::page();
         Question *question = g->question;
 
         // Everything printed before the question has to be visible first
@@ -279,48 +268,39 @@ bool Monitor::Wait(DWORD milliseconds) {
     return WaitForSingleObject(g->closing, milliseconds) == WAIT_TIMEOUT;
 }
 
-void Monitor::OpenLogFile() {
-    g_file = CreateFileW(MonitorLogFile, GENERIC_WRITE, FILE_SHARE_READ, NULL,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-}
+class MonitorApp : public SensusApp {
+public:
+    MonitorApp() : SensusApp(QString::fromUtf8(MonitorAppName)) {
+        QHash<int, QByteArray> roles;
+        roles[LineRole] = "line";
+        roles[TintRole] = "tint";
 
-void Monitor::LogToFile(const QString &line) {
-    WriteToFile(QLatin1Char('[') + line + QLatin1String("]\n"));
-    if (g_file != INVALID_HANDLE_VALUE) FlushFileBuffers(g_file);
-}
+        g = new State();
+        g->question = NULL;
+        g->answered = CreateEventW(NULL, FALSE, FALSE, NULL);
+        g->closing = CreateEventW(NULL, TRUE, FALSE, NULL);
+        g->thread = NULL;
+        g->lines.setItemRoleNames(roles);
+        g->lineEnded = g->lineRestarted = g->questionShown = false;
+        view()->rootContext()->setContextProperty(QLatin1String("lines"), &g->lines);
+    }
 
-void Monitor::Attach(QQuickView &view) {
-    QHash<int, QByteArray> roles;
-    roles[LineRole] = "line";
-    roles[TintRole] = "tint";
+    virtual void ready() {
+        g->thread = CreateThread(NULL, 256 * 1024, RunApp, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
+        if (!g->thread) log("Failed to start AppMain");
+    }
 
-    g = new State();
-    g->question = NULL;
-    g->answered = CreateEventW(NULL, FALSE, FALSE, NULL);
-    g->closing = CreateEventW(NULL, TRUE, FALSE, NULL);
-    g->thread = NULL;
-    g->view = &view;
-    g->lines.setItemRoleNames(roles);
-    g->lineEnded = g->lineRestarted = g->questionShown = false;
-    g->lastFlush = GetTickCount();
-    view.rootContext()->setContextProperty(QLatin1String("lines"), &g->lines);
-    view.rootContext()->setContextProperty(QLatin1String("appName"), QString::fromUtf8(MonitorAppName));
-}
+    virtual void update() {
+        UpdateLog();
+        UpdateQuestion();
+    }
 
-void Monitor::Start() {
-    g->thread = CreateThread(NULL, 256 * 1024, RunApp, NULL, STACK_SIZE_PARAM_IS_A_RESERVATION, NULL);
-    if (!g->thread) LogToFile(QLatin1String("Failed to start AppMain"));
-}
+    virtual bool closing() {
+        SetEvent(g->closing);
+        bool stopped = !g->thread || WaitForSingleObject(g->thread, STOP_TIMEOUT) == WAIT_OBJECT_0;
+        UpdateLog();
+        return stopped;
+    }
+};
 
-void Monitor::Update() {
-    UpdateLog();
-    UpdateQuestion();
-}
-
-bool Monitor::Stop() {
-    SetEvent(g->closing);
-    bool stopped = !g->thread || WaitForSingleObject(g->thread, STOP_TIMEOUT) == WAIT_OBJECT_0;
-    UpdateLog();
-    if (g_file != INVALID_HANDLE_VALUE) FlushFileBuffers(g_file);
-    return stopped;
-}
+SENSUS_APP(MonitorApp)

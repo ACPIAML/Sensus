@@ -1,20 +1,13 @@
-project(SampleQt VERSION 1.0 LANGUAGES CXX)
+project(SampleQt LANGUAGES CXX)
 
-add_executable(
-    SampleQt
-    Sample.cpp
-)
+add_executable(SampleQt Sample.cpp)
+target_link_libraries(SampleQt Sensus::QtApp)
 
-string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
-
-target_compile_options(SampleQt PRIVATE /GR-)
-target_compile_definitions(SampleQt PRIVATE QT_NO_EXCEPTIONS)
-
-target_link_libraries(SampleQt
-    minicrt
-    Sensus::QtHeaders
-    Sensus::Qt5Core
-    Sensus::Qt5Gui
-    Sensus::QtVictoriaIF
-    Sensus::GLES
+sensus_add_package(SampleQt
+    PACKAGE_ID 0x00000121
+    PART_NUMBER SMPL0001AA
+    NAME "Qt sample"
+    ICON icon.png
+    TILE_ICON tile.png
+    DIRECTORIES qml
 )

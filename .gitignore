@@ -1,1 +1,4 @@
 build/
+apps/
+.qtcreator/
+*.qmlproject.user*

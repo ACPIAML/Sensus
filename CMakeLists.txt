@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(SensusSDK VERSION 1.0 LANGUAGES C)
+project(SensusSDK VERSION 1.0 LANGUAGES C CXX)
 
 if (NOT ${CMAKE_SYSTEM_NAME} STREQUAL "Sensus")
     message(FATAL_ERROR "You should cross compile! Use -DCMAKE_TOOLCHAIN_FILE=\"cmake\\windows.cmake\"")

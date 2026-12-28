@@ -1,8 +1,16 @@
-LIBRARY toolhelp.dll
+LIBRARY toolhelp
 EXPORTS
-    CloseToolhelp32Snapshot
-    CreateToolhelp32Snapshot
-    Module32First
-    Module32Next
-    Process32First
-    Process32Next
+    CloseToolhelp32Snapshot @1
+    CreateToolhelp32Snapshot @2
+    DllMain @3
+    Heap32First @4
+    Heap32ListFirst @5
+    Heap32ListNext @6
+    Heap32Next @7
+    Module32First @8
+    Module32Next @9
+    Process32First @10
+    Process32Next @11
+    Thread32First @12
+    Thread32Next @13
+    Toolhelp32ReadProcessMemory @14

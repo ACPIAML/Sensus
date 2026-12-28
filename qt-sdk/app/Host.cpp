@@ -11,8 +11,10 @@
 #include <QtQuick/QtQuick>
 #include <windows.h>
 
-#include "Internal.h"
+#include <sensus/app.h>
 #include <sensus/QtVictoriaIF.h>
+#include "Log.h"
+#include "Tile.h"
 
 #define SCREEN_WIDTH    768
 #define SCREEN_HEIGHT   1024
@@ -21,7 +23,7 @@
 #define DRAW_TIMEOUT    900
 
 static void Log(const char *message) {
-    Monitor::LogToFile(QString::fromUtf8(message));
+    SensusLog::Line(QString::fromUtf8(message));
 }
 
 /*
@@ -48,11 +50,18 @@ public:
 
 // Pointers because minicrt doesn't run constructors for globals
 static SystemUICallback *g_callback;
+static SensusApp *g_app;
 static QQuickView *g_view;
+static QQuickItem *g_tile;      // Tile.qml
+static QObject *g_tileApp;      // "app" in there
 static QTimer *g_frameTimer;
 static bool g_drawPending;
 static bool g_closing;
 static DWORD g_drawStart;
+
+static enum { NotLoaded, Loading, Ready, Failed } g_page;
+static DWORD g_shown;
+static bool g_open;
 
 static void ReportDid(bool drawn) {
     Log(drawn ? "DID: drawn" : "DID: not drawn");
@@ -61,8 +70,11 @@ static void ReportDid(bool drawn) {
 }
 
 // Everything outside of our tile has to stay transparent, so don't draw at all unless it's open
-static void SetExpanded(bool expanded) {
-    if (g_view->rootObject()) g_view->rootObject()->setVisible(expanded);
+static void SetOpen(bool open) {
+    g_tile->setVisible(open);
+    if (g_open == open) return;
+    g_open = open;
+    if (g_page == Ready) open ? g_app->opened() : g_app->minimized();
 }
 
 static void FinishDraw(bool drawn) {
@@ -70,8 +82,45 @@ static void FinishDraw(bool drawn) {
     g_drawPending = false;
 }
 
+// The tile is empty at first, like in Volvo's own apps. The HMI only has to wait for that,
+// and main.qml is loaded in the background after the first frame.
+static void UpdatePage(bool drawn) {
+    if (g_page == NotLoaded && (drawn || GetTickCount() - g_shown >= DRAW_TIMEOUT)) {
+        Log("Loading main.qml");
+        g_page = Loading;
+        g_tileApp->setProperty("source", QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + QLatin1String("/qml/main.qml")));
+    }
+
+    if (g_page == Loading) {
+        if (g_tileApp->property("loaded").toBool()) {
+            Log("Loaded main.qml");
+            g_page = Ready;
+            g_app->ready();
+            if (g_open) g_app->opened();
+        } else if (g_tileApp->property("failed").toBool()) {
+            Log("Failed to load main.qml");
+            g_page = Failed;
+        }
+    }
+
+    if (g_page == Ready) {
+        // Without moc there are no slots that QML could call, so it leaves calls in Tile.qml's properties
+        while (g_tileApp->property("called").toBool()) {
+            QString name = g_tileApp->property("callName").toString();
+            QVariant value = g_tileApp->property("callValue");
+            if (value.userType() == qMetaTypeId<QJSValue>()) value = value.value<QJSValue>().toVariant();
+            QMetaObject::invokeMethod(g_tileApp, "nextCall");
+            g_app->called(name, value);
+        }
+        g_app->update();
+    }
+
+    if (g_page != NotLoaded) SensusLog::Flush(false);
+}
+
 static void CALLBACK OnTimer(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
     LONG did;
+    bool drawn = false;
 
     UNREFERENCED_PARAMETER(hwnd);
     UNREFERENCED_PARAMETER(message);
@@ -79,8 +128,6 @@ static void CALLBACK OnTimer(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
     UNREFERENCED_PARAMETER(time);
 
     if (g_closing) return;
-
-    Monitor::Update();
 
     // We're about to change state, so a frame we still owe is no longer wanted
     if (InterlockedExchange(&g_callback->will, 0)) FinishDraw(false);
@@ -91,7 +138,7 @@ static void CALLBACK OnTimer(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
         while (--did > 0) ReportDid(false); // only the latest one matters
 
         QtVictoriaIF_Common::QVICIF_WIDGET_STATE state = QVICIFUserInterface::GetInstance()->GetWidgetState();
-        SetExpanded(state == QtVictoriaIF_Common::Maximized);
+        SetOpen(state == QtVictoriaIF_Common::Maximized);
 
         switch (state) {
             case QtVictoriaIF_Common::Maximized:
@@ -119,10 +166,13 @@ static void CALLBACK OnTimer(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
     if (g_drawPending) {
         if (g_view->isExposed() && g_frameTimer->isActive()) {
             FinishDraw(true);
+            drawn = true;
         } else if (GetTickCount() - g_drawStart >= DRAW_TIMEOUT) {
             FinishDraw(false);
         }
     }
+
+    UpdatePage(drawn);
 }
 
 // Qt's plugins and QML modules aren't next to our executable, so find the ones that came with the firmware
@@ -145,7 +195,7 @@ static QString FindQt() {
 static void OnQtMessage(QtMsgType type, const QMessageLogContext &context, const QString &message) {
     Q_UNUSED(type);
     Q_UNUSED(context);
-    Monitor::LogToFile(message);
+    SensusLog::Line(message);
 }
 
 // Qt needs the launcher's arguments, they contain the ID the HMI knows us by.
@@ -169,6 +219,51 @@ static bool ParseCommandLine(HINSTANCE hInstance, LPCWSTR lpCmdLine, int &argc, 
     argc = 0;
     qWinMain(hInstance, NULL, commandLine, SW_SHOWNORMAL, argc, argv);
     return argc > 0;
+}
+
+// Volvo's Qt plugin normally loads these itself, which means reading 60 MB in every app. That's
+// turned off in WinMain. This maps them instead, so only the parts that are used get read.
+static QString AddFont(const wchar_t *path) {
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    const char *data = NULL;
+    int id;
+
+    if (file != INVALID_HANDLE_VALUE) {
+        // Qt uses the data for as long as we're running, so none of this is ever closed
+        HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
+        if (mapping) data = (const char *)MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, 0);
+    }
+
+    if (data) {
+        id = QFontDatabase::addApplicationFontFromData(QByteArray::fromRawData(data, GetFileSize(file, NULL)));
+    } else {
+        id = QFontDatabase::addApplicationFont(QString::fromWCharArray(path));
+    }
+    return id < 0 ? QString() : QFontDatabase::applicationFontFamilies(id).value(0);
+}
+
+static void AddFonts() {
+    AddFont(L"\\SD2\\APL\\RES\\VolvoSansGlobalMedium.ttf");
+    QString family = AddFont(L"\\SD2\\APL\\RES\\VolvoSansGlobalLight.ttf");
+    if (family.isEmpty()) Log("Failed to load the Volvo fonts");
+    else QGuiApplication::setFont(QFont(family));
+}
+
+static QQuickItem *CreateTile(QQuickView &view) {
+    QQmlComponent component(view.engine());
+    component.setData(TileQml, QUrl());
+
+    // This only fails if there's a mistake in Tile.qml
+    QObject *tile = component.create(view.rootContext());
+    if (!tile) {
+        SensusLog::Line(component.errorString());
+        return NULL;
+    }
+
+    QQuickItem *item = static_cast<QQuickItem *>(tile);
+    item->setParentItem(view.contentItem());
+    g_tileApp = qvariant_cast<QObject *>(item->property("tileApp"));
+    return item;
 }
 
 static int RunView(const QString &qt) {
@@ -195,41 +290,47 @@ static int RunView(const QString &qt) {
         QObject::connect(&view, SIGNAL(frameSwapped()), &frameTimer, SLOT(start()), Qt::QueuedConnection);
         g_frameTimer = &frameTimer;
 
-        // The tile moved slightly in newer HMI versions, which have this marker file.
-        // main.qml uses this to find its place on the screen.
+        // The tile moved slightly in newer HMI versions, which have this marker file
         bool newHmi = GetFileAttributesW(L"\\HDD3\\Qt\\IHU_NEW") != INVALID_FILE_ATTRIBUTES;
         view.rootContext()->setContextProperty(QLatin1String("newHmi"), newHmi);
-
-        Monitor::Attach(view);
-
-        view.setColor(QColor(Qt::transparent));
         view.engine()->addImportPath(qt + QLatin1String("\\qml"));
-        view.setSource(QUrl::fromLocalFile(QCoreApplication::applicationDirPath() + QLatin1String("/qml/main.qml")));
+        view.setColor(QColor(Qt::transparent));
 
-        if (view.status() == QQuickView::Ready) {
-            UINT_PTR timer = SetTimer(NULL, 0, 16, OnTimer);
-            if (timer) {
-                view.resize(SCREEN_WIDTH, SCREEN_HEIGHT);
-                SetExpanded(QVICIFUserInterface::GetInstance()->GetWidgetState() == QtVictoriaIF_Common::Maximized);
-                view.show();
-                Monitor::Start();
-                status = QGuiApplication::exec();
-                KillTimer(NULL, timer);
+        g_app = SensusCreateApp();
+        g_tile = CreateTile(view);
 
-                // AppMain could still be using Qt, so it's not safe to clean up
-                if (!Monitor::Stop()) {
-                    Log("AppMain didn't return in time");
-                    systemUI->DeleteEventCallback(&callback);
-                    ExitProcess(1);
-                }
-            } else {
-                Log("SetTimer failed");
+        UINT_PTR timer = g_tile ? SetTimer(NULL, 0, 16, OnTimer) : 0;
+        if (timer) {
+            g_app->setTitle(g_app->title());
+            view.resize(SCREEN_WIDTH, SCREEN_HEIGHT);
+            SetOpen(QVICIFUserInterface::GetInstance()->GetWidgetState() == QtVictoriaIF_Common::Maximized);
+            view.show();
+            g_shown = GetTickCount();
+            Log("Showing the tile");
+            status = QGuiApplication::exec();
+            KillTimer(NULL, timer);
+
+            // A thread could still be using Qt, so it's not safe to clean up
+            if (g_page == Ready && !g_app->closing()) {
+                Log("The app is still busy, exiting anyway");
+                systemUI->DeleteEventCallback(&callback);
+                SensusLog::Close();
+                ExitProcess(1);
             }
         } else {
-            Log("Failed to load qml/main.qml");
+            Log("Failed to create the tile");
         }
 
+        g_page = NotLoaded;
         if (!g_closing) view.close();
+
+        // QML can use things that belong to the app, so it goes first
+        delete g_tile;
+        g_tile = NULL;
+        g_tileApp = NULL;
+        delete g_app;
+        g_app = NULL;
+        g_view = NULL;
     }
 
     // Answer whatever is left before we stop listening
@@ -247,12 +348,21 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     UNREFERENCED_PARAMETER(hPrevInstance);
     UNREFERENCED_PARAMETER(nCmdShow);
 
-    Monitor::OpenLogFile();
+    SensusLog::Open();
 
     if (!ParseCommandLine(hInstance, lpCmdLine, argc, argv)) {
         Log("Failed to parse the command line");
+        SensusLog::Close();
         return 1;
     }
+
+    // See AddFonts
+    static char platform[] = "-platform";
+    static char options[] = "windows:fontengine=freetype";
+    argv.resize(argc + 3);
+    argv[argc++] = platform;
+    argv[argc++] = options;
+    argv[argc] = NULL;
 
     qInstallMessageHandler(OnQtMessage);
     QString qt = FindQt();
@@ -260,6 +370,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
 
     {
         QGuiApplication app(argc, argv.data());
+        Log("Started Qt");
+        AddFonts();
+        Log("Added fonts");
 
         if (QVICIFQexecIdManager::GetInstance()->GetQexecId()) {
             status = RunView(qt);
@@ -270,5 +383,36 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     }
 
     Log("Exiting");
+    SensusLog::Close();
     return status;
+}
+
+SensusApp::SensusApp(const QString &title) : m_title(title) {}
+
+SensusApp::~SensusApp() {}
+
+void SensusApp::called(const QString &name, const QVariant &value) {
+    Q_UNUSED(value);
+    SensusLog::Line(QLatin1String("Nothing handles app.call for ") + name);
+}
+
+void SensusApp::setTitle(const QString &title) {
+    m_title = title;
+    if (g_tileApp) g_tileApp->setProperty("title", title);
+}
+
+QQuickView *SensusApp::view() {
+    return g_view;
+}
+
+QQuickItem *SensusApp::page() {
+    if (g_page != Ready) return NULL;
+    return static_cast<QQuickItem *>(qvariant_cast<QObject *>(g_tileApp->property("page")));
+}
+
+void SensusApp::log(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    SensusLog::Line(QString().vsprintf(format, args));
+    va_end(args);
 }
