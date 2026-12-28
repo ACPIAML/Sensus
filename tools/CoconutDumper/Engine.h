@@ -88,6 +88,7 @@ private:
     Outcome WriteSmall(const QString &path, Writer writer);
     void WriteInventory(OutputFile &file);
     void WriteRegistry(OutputFile &file);
+    void WriteDrivers(OutputFile &file);
     void WriteProcesses(OutputFile &file);
     void WriteInfo(OutputFile &file);
     void WriteBackup(OutputFile &file);

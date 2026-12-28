@@ -42,7 +42,7 @@ And in CMakeLists.txt:
 See samples/qt for an example.
 
 To edit the QML in Qt Creator, open the .qmlproject (samples/qt/SampleQt.qmlproject, or Monitor's
-and IHUDumper's) with a desktop kit:
+and Coconut Dumper's) with a desktop kit:
 - qml/main.qml is the page that goes in the car. Open that one in Design mode, and build the
   package again after saving.
 - Run shows the page in its tile on your PC, using preview.qml in place of the C++.

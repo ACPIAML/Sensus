@@ -55,7 +55,7 @@ private:
     quint32 sectorSize;
 };
 
-Engine::Engine() : thread(NULL), closing(0), stopping(0), output(DIRECTORY, false), pipe(NULL), finished(0), current(0),
+Engine::Engine() : thread(NULL), closing(0), stopping(0), output(DIRECTORY), pipe(NULL), finished(0), current(0),
     allUnits(0), copied(0), checking(false), started(0), active(0), lastTick(0), activeUnits(0), windowBytes(0), windowStart(0) {
     status.phase = Status::Scanning;
     status.free = status.needed = status.done = status.total = status.speed = 0;
@@ -401,6 +401,7 @@ void Engine::WriteInventory(OutputFile &file) {
 }
 
 void Engine::WriteRegistry(OutputFile &file)    { System::WriteRegistry(file, stopping); }
+void Engine::WriteDrivers(OutputFile &file)     { System::WriteDrivers(file, stopping); }
 void Engine::WriteProcesses(OutputFile &file)   { System::WriteProcesses(file, stopping); }
 void Engine::WriteInfo(OutputFile &file)        { System::WriteInfo(file); }
 void Engine::WriteBackup(OutputFile &file)      { file.Write(backup.constData(), backup.size()); }
@@ -423,6 +424,7 @@ Engine::Outcome Engine::RunSystem() {
         { "system\\inventory.txt", &Engine::WriteInventory },
         { "system\\info.txt",      &Engine::WriteInfo },
         { "system\\registry.txt",  &Engine::WriteRegistry },
+        { "system\\drivers.txt",   &Engine::WriteDrivers },
         { "system\\processes.txt", &Engine::WriteProcesses },
     };
     for (int i = 0; i < _countof(files); i++) {
