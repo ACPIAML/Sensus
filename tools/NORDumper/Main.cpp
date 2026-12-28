@@ -59,7 +59,11 @@ static bool DumpDevice(HANDLE hDevice, LPCWSTR outputFile) {
         off += got;
 
         if ((off & 0x3FFFFu) == 0) {
-            Monitor::Print("0x%08x bytes dumped\n", off);
+            if (total >= 1024) {
+                Monitor::Print("%3lu%% (%lu of %lu KB)\n", off / 1024 * 100 / (total / 1024), off / 1024, total / 1024);
+            } else {
+                Monitor::Print("0x%08x bytes dumped\n", off);
+            }
         }
 
         if (got < want && total == 0) {
@@ -72,6 +76,77 @@ static bool DumpDevice(HANDLE hDevice, LPCWSTR outputFile) {
 
     CloseHandle(hOutput);
     return true;
+}
+
+// Input of DRF ioctl 0xF0000012
+struct DRF_READ_REQUEST {
+    DWORD kind;         // section to seek to
+    DWORD id;
+    DWORD offset;       // from the start of that section, not checked by DRF
+    void* buffer;
+    DWORD size;
+};
+
+// DRF says the flash is as big as one 64 KB section, and ReadFile and SetFilePointer stop there.
+// 0xF0000012 doesn't have that limit.
+static bool DumpFlash(HANDLE hDevice, LPCWSTR outputFile) {
+    const DWORD FLASH_SIZE = 0x400000;
+    const DWORD SECTION_BASE = 0xF0000;     // where section kind 1, id 0 is
+    static DWORD buf[0x1000 / 4];
+
+    Monitor::Print(">> Dumping to %ls\n", outputFile);
+
+    HANDLE hOutput = CreateFileW(outputFile, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (hOutput == INVALID_HANDLE_VALUE) {
+        Monitor::Error("Error creating %ls, go plug a USB drive in (0x%x) and wallow in misery\n", outputFile, GetLastError());
+        return false;
+    }
+
+    bool ok = true;
+    for (DWORD off = 0; off < FLASH_SIZE; ) {
+        DRF_READ_REQUEST request = { 1, 0, off - SECTION_BASE, buf, sizeof(buf) };
+        DWORD ret = 0;
+        DWORD wrote = 0;
+
+        // DrfIoDevReadFlRomEx
+        if (!DeviceIoControl(hDevice, 0xF0000012, &request, sizeof(request), NULL, 0, &ret, NULL)) {
+            Monitor::Error("DrfIoDevReadFlRomEx 0x%08x -> Error = 0x%08x\n", off, GetLastError());
+            ok = false;
+            break;
+        }
+
+        // After the first 64 KB DRF returns each DWORD with its bytes reversed
+        // God knows why!
+        if (off >= 0x10000) {
+            for (DWORD i = 0; i < sizeof(buf) / 4; i++) {
+                DWORD v = buf[i];
+                buf[i] = (v >> 24) | ((v >> 8) & 0xFF00) | ((v << 8) & 0xFF0000) | (v << 24);
+            }
+        }
+
+        // CECE signature
+        if ((off == 0 && buf[0x40 / 4] != 0x43454345) || (off == 0x10000 && buf[0x40 / 4] != 0x45434543)) {
+            Monitor::Warn("No bootloader signature at 0x%08x, this dump might be wrong!\n", off + 0x40);
+        }
+
+        if (!WriteFile(hOutput, buf, sizeof(buf), &wrote, NULL) || wrote != sizeof(buf)) {
+            Monitor::Error("Write 0x%08x -> Error = 0x%08x, is the USB drive full?\n", off, GetLastError());
+            ok = false;
+            break;
+        }
+
+        off += sizeof(buf);
+        if ((off & 0x1FFFFu) == 0) {
+            Monitor::Print("%3lu%% (%lu of %lu KB)\n", off / 1024 * 100 / (FLASH_SIZE / 1024), off / 1024, FLASH_SIZE / 1024);
+        }
+    }
+
+    if (!FlushFileBuffers(hOutput)) {
+        Monitor::Warn("FlushFileBuffers failed: 0x%08x\n", GetLastError());
+    }
+    CloseHandle(hOutput);
+    if (ok) Monitor::Print("NOR dump is OK\n");
+    return ok;
 }
 
 static bool DumpNor() {
@@ -87,6 +162,7 @@ static bool DumpNor() {
     // 0xF0000007: unlock QSPI
     // 0xF0000008: access flash
     // 0xF0000009: access DRAM
+    // 0xF0000012: read flash Ex (takes the mutex for me)
 
     // first, we dump DRAM.
     DWORD ret = 0;
@@ -96,67 +172,42 @@ static bool DumpNor() {
     }
 
     // First dump bkupdata
-    if (DumpDevice(hDevice, L"\\UH10\\BKUPDATA.BIN") == false) {
-        if (Monitor::Choose("Yes|No", "Error dumping BKUPDATA. Continue?") == 1) {
-            CloseHandle(hDevice);
-            return false;
+    if (Monitor::Choose("Yes|No", "Do you want to dump backup data?") == 0) {
+        if (DumpDevice(hDevice, L"\\UH10\\BKUPDATA.BIN") == false) {
+            if (Monitor::Choose("Yes|No", "Error dumping BKUPDATA. Continue?") == 1) {
+                CloseHandle(hDevice);
+                return false;
+            }
         }
     }
 
-    // DRF needs to be rewound
-    SetFilePointer(hDevice, 0, NULL, FILE_BEGIN);
-
-    Monitor::Print("Locking QSPI flash...\n");
-
-    if (DeviceIoControl(hDevice, 0xF0000006, NULL, 0, NULL, 0, &ret, NULL) == false) {
-        Monitor::Error("DRF1: failed to lock flash!!! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);        
-        CloseHandle(hDevice);
-        return false;
-    }
-
-    Monitor::Print("QSPI flash is locked!!\n");
-
-    // Switch to accessing NOR
-    if (DeviceIoControl(hDevice, 0xF0000008, NULL, 0, NULL, 0, &ret, NULL) == false) {
-        Monitor::Error("DRF1: failed to access QSPI!!! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);
-        DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL);
-        CloseHandle(hDevice);
-        return false;
-    }
-
-    Monitor::Print("Switched to accessing NOR!!\n");
-
-    if (DumpDevice(hDevice, L"\\UH10\\NOR.BIN") == false) {
+    bool ok = DumpFlash(hDevice, L"\\UH10\\NOR.BIN");
+    if (!ok) {
         Monitor::Error("DRF1: failed to dump NOR!\n");
-        DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL);
-        CloseHandle(hDevice);
-        return false;
     }
 
-    if (DeviceIoControl(hDevice, 0xF0000007, NULL, 0, NULL, 0, &ret, NULL) == false) {
-        Monitor::Warn("DRF1: Failed to release QSPI back! GetLastError = 0x%08x ret=%lu\n", GetLastError(), ret);
-    }
-    
     CloseHandle(hDevice);
-    return false;
+    return ok;
 }
 
 
-extern bool DumpBackupData();
+extern bool DumpBackupKeys();
 
 void AppMain() {
     Monitor::Print("%s, built %s\n\n", APP_NAME, __DATE__);
     Monitor::Print("Super advanced NOR dumper 9000\n");
 
-    if (DumpBackupData() == false) {
-        if (Monitor::Choose("Yes|No", "Error dumping NBackupData. Continue?") == 1) {
+    if (DumpNor() == false) {
+        if (Monitor::Choose("Yes|No", "Error dumping NOR/BKUPDATA. Continue?") == 1) {
             return;
         }
     }
 
-    if (DumpNor() == false) {
-        if (Monitor::Choose("Yes|No", "Error dumping NOR/BKUPDATA. Continue?") == 1) {
-            return;
+    if (Monitor::Choose("Yes|No", "Dump backup keys too?") == 0) {
+        if (DumpBackupKeys() == false) {
+            if (Monitor::Choose("Yes|No", "Error dumping NBackupData. Continue?") == 1) {
+                return;
+            }
         }
     }
 }

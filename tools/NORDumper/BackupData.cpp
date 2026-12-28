@@ -13,8 +13,6 @@
 // for now this is hardcoded, tbf.
 #define SZ_NBACKUPDATA      0x40
 #define OUT_DIR L"\\UH10\\BackupData"
-/* WinCE GetProcAddress is Unicode-only (there is no GetProcAddressA), so the
- * exported mangled names must be passed as wide strings. */
 #define PROXY_INSTANCE  L"?Instance@NBackupHandlerProxy@@SAPAV1@XZ"
 #define GET_AREA_MGR    L"?GetAreaManager@NBackupHandlerProxyBase@@QAAPAVNBackupAreaMng@@E@Z"
 #define GET_MAX_KEY     L"?GetMaxKeyNum@NBackupAreaMng@@QAAKXZ"
@@ -88,14 +86,15 @@ void DumpKey(unsigned char areaId, const char *name) {
         BkDtor(obj);
         return;
     }
+
     BkSeek(obj, 0);
     if (BkRead(obj, buf, sz) == 1) {
-        /* filename: area<NN>_<key>.bin, key sanitized for the filesystem */
         char safe[0x21]; int i;
         for (i = 0; name[i] && i < 0x20; ++i) {
             char c = name[i];
             safe[i] = (c=='\\'||c=='/'||c==':'||c=='*'||c=='?'||c=='"'||c=='<'||c=='>'||c=='|') ? '_' : c;
         }
+
         safe[i] = 0;
         _snwprintf(path, MAX_PATH, L"%s\\area%02u_%S.bin", OUT_DIR, areaId, safe);
         hf = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
@@ -114,7 +113,7 @@ void DumpKey(unsigned char areaId, const char *name) {
     BkDtor(obj);
 }
 
-bool DumpBackupData() {
+bool DumpBackupKeys() {
     hStorageLib = LoadLibraryW(L"NStorageLib.dll");
     if (!hStorageLib) {
         Monitor::Error("LoadLibraryW(\"NStorageLib.dll\") = 0x%08x\n", GetLastError());
@@ -158,7 +157,6 @@ bool DumpBackupData() {
         for (unsigned long i = 0; i < maxKey; i++) {
             char name[0x21] = { 0 };
 
-            /* 1 = valid key; 0 = empty/unused/end slot (normal) -> skip quietly */
             if (GetKeyInfo(manager, i, name) == 1 && name[0]) {
                 DumpKey(areaId, name);
             }
