@@ -28,6 +28,8 @@ struct Item {
     bool selected;
 };
 
+#define PATH_HARD_DISK  "hdd\\DISK"   // of its item
+
 struct Settings {
     bool skipUnused;    // only for the hard disk
     bool verify;        // read everything back from the USB drive
@@ -98,7 +100,10 @@ private:
     bool Recover(const QString &problem, DWORD error);  // waits for the user, false if they stopped
     bool MakeSpace(quint64 bytes);
 
+    QByteArray ReadProgress();
     bool LoadProgress();
+    QString DiskChoice();               // what's selected of the hard disk, for the progress file
+    void RestoreDiskChoice();           // selects what the unfinished dump had
     bool Append(const QString &path, const QString &text);
     void Log(const QString &text);
     void Note(const QString &text);     // log it, and show it at the end

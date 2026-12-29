@@ -21,6 +21,7 @@ sensus_add_package(CoconutDumper
     PACKAGE_ID 0x00000123
     PART_NUMBER COCO0001AA
     NAME "Coconut Dumper"
+    VERSION 100102
     MEMORY 32768
     ICON icon.png
     TILE_ICON tile.png

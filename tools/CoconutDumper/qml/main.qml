@@ -14,6 +14,9 @@ Item {
     property string neededText: ""
     property bool fits: true
     property bool any: false
+    property int hardDisk: -1    // its index, or -1 if there is none
+    property bool hardDiskSelected: false
+    property string hardDiskText: ""
     property bool resumable: false
     property bool skipUnused: true
     property bool verify: false

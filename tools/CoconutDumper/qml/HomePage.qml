@@ -9,7 +9,7 @@ Item {
 
     Rectangle {
         id: button
-        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 40 }
+        anchors { horizontalCenter: parent.horizontalCenter; top: parent.top; topMargin: 20 }
         width: 250
         height: 250
         radius: 125
@@ -33,8 +33,18 @@ Item {
         }
     }
 
+    Choice {
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: 16 }
+        width: 370
+        visible: root.hardDisk >= 0
+        label: "Include hard disk"
+        detail: root.hardDiskText
+        checked: root.hardDiskSelected
+        onClicked: root.send("toggle", root.hardDisk)
+    }
+
     Text {
-        anchors { horizontalCenter: parent.horizontalCenter; top: button.bottom; topMargin: 24 }
+        anchors { horizontalCenter: parent.horizontalCenter; top: button.bottom; topMargin: 20 }
         text: !root.drive ? "Plug in a USB drive"
             : !root.any ? "Nothing is selected"
             : root.fits || root.resumable ? root.neededText

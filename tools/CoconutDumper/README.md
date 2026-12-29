@@ -3,7 +3,9 @@
 Copies an IHU to a USB drive (FAT32) for [Coconut](https://github.com/ACPIAML/Coconut). It only reads
 from the IHU.
 
-Plug in the drive, open the tile and press **Dump**. The button in the corner selects what is dumped.
+Plug in the drive, open the tile and press **Dump**. The hard disk
+is only dumped with **Include hard disk**. Without it, navigation and voice recognition won't work in
+Coconut. The button in the corner selects everything else, or only some partitions of the hard disk.
 A dump that was stopped, or lost its drive, continues with **Resume**, after the last finished part.
 
 | On the drive | |

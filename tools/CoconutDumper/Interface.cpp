@@ -62,6 +62,7 @@ public:
         Status status;
         QList<Item> items;
         bool any = false;
+        int hardDisk = -1;
         engine.Get(status, items);
 
         while (model.rowCount() > items.size()) model.removeRow(model.rowCount() - 1);
@@ -72,6 +73,7 @@ public:
             // Partitions are only a choice while the whole disk isn't chosen
             bool shown = item.parent < 0 || !items.at(item.parent).selected;
 
+            if (item.path == PATH_HARD_DISK) hardDisk = i;
             any = any || (item.selected && shown);
             Set(row, NameRole, item.name);
             Set(row, SizeRole, item.bytes ? FormatSize(item.bytes) : QString());
@@ -86,6 +88,9 @@ public:
         Set("neededText", FormatSize(status.needed));
         Set("fits", status.needed <= status.free);
         Set("any", any);
+        Set("hardDisk", hardDisk);
+        Set("hardDiskSelected", hardDisk >= 0 && items.at(hardDisk).selected);
+        Set("hardDiskText", hardDisk >= 0 ? FormatSize(items.at(hardDisk).bytes) : QString());
         Set("resumable", status.resumable);
         Set("skipUnused", status.settings.skipUnused);
         Set("verify", status.settings.verify);

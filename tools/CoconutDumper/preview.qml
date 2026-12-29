@@ -17,16 +17,18 @@ TilePreview {
 
     onLoaded: {
         item.any = true;
+        item.hardDisk = 3;
+        item.hardDiskText = "41.2 GB";
         item.freeText = "58.9 GB";
-        item.neededText = "47.6 GB";
-        item.totalText = "47.6 GB";
-        item.activity = "Hard disk";
+        item.neededText = "6.4 GB";
+        item.totalText = "6.4 GB";
+        item.activity = "eMMC";
         item.problem = "The USB drive is full";
         item.permille = 420;
-        item.amountText = "20.0 GB of 47.6 GB";
+        item.amountText = "2.7 GB of 6.4 GB";
         item.speedText = "18.4 MB/s";
-        item.remainingText = "26 min left";
-        item.timeText = "45 min";
+        item.remainingText = "4 min left";
+        item.timeText = "3 min";
         viewChosen("ready");
     }
 
@@ -34,6 +36,8 @@ TilePreview {
         if (name === "toggle") {
             items.setProperty(value, "selected", !items.get(value).selected);
             for (var i = 4; i < items.count; i++) items.setProperty(i, "shown", !items.get(3).selected);
+            item.hardDiskSelected = items.get(3).selected;
+            item.neededText = item.hardDiskSelected ? "47.6 GB" : "6.4 GB";
         }
         else if (name === "dump" || name === "continue") viewChosen("running");
         else if (name === "stop" || name === "close") viewChosen("ready");

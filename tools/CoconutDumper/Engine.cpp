@@ -174,9 +174,39 @@ void Engine::CheckDrive() {
     quint64 free = output.Free();
 
     QMutexLocker locker(&lock);
+    bool resumable = output.IsFound() && output.Exists(PATH_PROGRESS);
+    // Only once, so that it can still be changed
+    if (resumable && (!status.resumable || status.drive != output.Drive())) RestoreDiskChoice();
     status.drive = output.Drive();
     status.free = free;
-    status.resumable = output.IsFound() && output.Exists(PATH_PROGRESS);
+    status.resumable = resumable;
+}
+
+// Call these two with the lock
+QString Engine::DiskChoice() {
+    QStringList parts;
+    for (int i = 0; i < items.size(); i++) {
+        const Item &item = items.at(i);
+        if (item.path == PATH_HARD_DISK && item.selected) return "hdd|all";
+        if (item.kind == Item::DiskPartition && item.selected) parts.append(QString::number(item.extent));
+    }
+    return "hdd|" + parts.join(",");
+}
+
+void Engine::RestoreDiskChoice() {
+    // Older versions didn't write it down, and took the whole disk
+    QString choice = output.Exists("hdd") ? "all" : "";
+    // The last one counts
+    foreach (const QString &line, QString::fromUtf8(ReadProgress()).split("\r\n")) {
+        if (line.startsWith("hdd|")) choice = line.mid(4);
+    }
+    QStringList parts = choice.split(",");
+    for (int i = 0; i < items.size(); i++) {
+        Item &item = items[i];
+        if (item.path == PATH_HARD_DISK) item.selected = choice == "all";
+        else if (item.kind == Item::DiskPartition) item.selected = parts.contains(QString::number(item.extent));
+    }
+    UpdateNeeded();
 }
 
 // Finished dumps are never touched, so this is the unfinished one or the first free name
@@ -220,8 +250,8 @@ void Engine::Scan() {
             bool known = pass < 2 && !taken;
             QString device = QString(disk.device).remove(':');
             Item item = { Item::WholeDisk, !known ? device : hard ? QString("Hard disk") : QString("eMMC"),
-                !known ? "other\\" + device : hard ? QString("hdd\\DISK") : QString("emmc\\EMMC"),
-                disk.sectors * disk.sectorSize, i, -1, -1, known };
+                !known ? "other\\" + device : hard ? QString(PATH_HARD_DISK) : QString("emmc\\EMMC"),
+                disk.sectors * disk.sectorSize, i, -1, -1, known && !hard };    // the hard disk is large, and optional
             taken = true;
             found.append(item);
             if (!known || !hard || disk.sectorSize != 512) continue;
@@ -273,8 +303,10 @@ void Engine::Dump() {
     if (!output.IsFound() || !pipe->IsReady()) return;
 
     QList<Item> selected;
+    QString diskChoice;
     {
         QMutexLocker locker(&lock);
+        diskChoice = DiskChoice();
         bool startOver = status.settings.startOver;
         status.settings.startOver = false;
         locker.unlock();
@@ -317,7 +349,7 @@ void Engine::Dump() {
     dumpId = QString().sprintf("%08lx%08lx", now.dwHighDateTime, now.dwLowDateTime ^ GetTickCount());
 
     bool more = true;
-    while (more && (!output.MakeDumpDirectory() || !LoadProgress())) more = Recover("The USB drive can't be written to", GetLastError());
+    while (more && (!output.MakeDumpDirectory() || !LoadProgress() || !Append(PATH_PROGRESS, diskChoice + "\r\n"))) more = Recover("The USB drive can't be written to", GetLastError());
     if (more) Log(QString("Started, %1 to dump, %2 free").arg(FormatSize(status.total), FormatSize(output.Free())));
 
     for (int i = 0; more && i < selected.size(); i++) {
@@ -719,7 +751,7 @@ bool Engine::Recover(const QString &problem, DWORD error) {
 }
 
 // What's done according to the drive. If it has another unfinished dump, this one goes next to it
-bool Engine::LoadProgress() {
+QByteArray Engine::ReadProgress() {
     QByteArray data;
     HANDLE file = output.Open(PATH_PROGRESS);
     if (file != INVALID_HANDLE_VALUE) {
@@ -732,7 +764,11 @@ bool Engine::LoadProgress() {
         }
         CloseHandle(file);
     }
+    return data;
+}
 
+bool Engine::LoadProgress() {
+    QByteArray data = ReadProgress();
     QStringList lines = QString::fromUtf8(data).split("\r\n");
     lines.removeLast();     // empty, or it wasn't written completely
     if (lines.isEmpty()) {
