@@ -35,7 +35,8 @@ public:
     volatile LONG will;
     volatile LONG did;
 
-    SystemUICallback() : will(0), did(0) {}
+    SystemUICallback() : will(0), did(0) { InitializeCriticalSection(&m_lock); }
+    ~SystemUICallback() { DeleteCriticalSection(&m_lock); }
 
     // These might not be on the GUI thread, so only OnTimer touches Qt
     virtual void notifyWillSetWidgetState() {
@@ -46,6 +47,24 @@ public:
     virtual void notifyDidSetWidgetState() {
         InterlockedIncrement(&did);
     }
+
+    virtual void notifyPopupButtonID(unsigned char id, int button) {
+        EnterCriticalSection(&m_lock);
+        m_buttons.append(qMakePair(int(id), button));
+        LeaveCriticalSection(&m_lock);
+    }
+
+    QList<QPair<int, int> > takeButtons() {
+        QList<QPair<int, int> > buttons;
+        EnterCriticalSection(&m_lock);
+        buttons.swap(m_buttons);
+        LeaveCriticalSection(&m_lock);
+        return buttons;
+    }
+
+private:
+    CRITICAL_SECTION m_lock;
+    QList<QPair<int, int> > m_buttons;
 };
 
 // Pointers because minicrt doesn't run constructors for globals
@@ -67,6 +86,27 @@ static void ReportDid(bool drawn) {
     Log(drawn ? "DID: drawn" : "DID: not drawn");
     QVICIFBuiltInSystemUI::GetInstance()->ReportDidSetWidgetStateCompleted(
         drawn ? QVICIFBuiltInSystemUI::FirstDrawCompleted : QVICIFBuiltInSystemUI::NoDraw);
+}
+
+// The HMI draws the tile while we're minimized, but the text has to come from us
+static QVICIF_Notification_Text HmiText(const QByteArray &text) {
+    QVICIF_Notification_Text result = { text.constData(), (unsigned int)text.size() + 1 };
+    return result;
+}
+
+static void SendTileText() {
+    if (!g_callback || !g_app) return;
+
+    QByteArray title = g_app->title().toUtf8();
+    QByteArray status = g_app->status().toUtf8();
+    QByteArray image("");
+
+    QVICIF_BuiltInSystemUI_App_Descriptions descriptions;
+    memset(&descriptions, 0, sizeof(descriptions));
+    descriptions.MainText = HmiText(title);
+    descriptions.SubText = HmiText(status);
+    descriptions.ImagePath = HmiText(image);
+    if (!QVICIFBuiltInSystemUI::GetInstance()->RegisterAppDescriptions(descriptions)) Log("Failed to send the tile's text");
 }
 
 // Everything outside of our tile has to stay transparent, so don't draw at all unless it's open
@@ -111,6 +151,12 @@ static void UpdatePage(bool drawn) {
             if (value.userType() == qMetaTypeId<QJSValue>()) value = value.value<QJSValue>().toVariant();
             QMetaObject::invokeMethod(g_tileApp, "nextCall");
             g_app->called(name, value);
+        }
+
+        QList<QPair<int, int> > buttons = g_callback->takeButtons();
+        for (int i = 0; i < buttons.size(); i++) {
+            SensusLog::Line(QString::fromLatin1("Notification %1: button %2").arg(buttons[i].first).arg(buttons[i].second));
+            g_app->notificationButton(buttons[i].first, buttons[i].second);
         }
         g_app->update();
     }
@@ -159,6 +205,7 @@ static void CALLBACK OnTimer(HWND hwnd, UINT message, UINT_PTR id, DWORD time) {
 
             default:
                 ReportDid(false);
+                SendTileText();
                 break;
         }
     }
@@ -337,6 +384,7 @@ static int RunView(const QString &qt) {
     FinishDraw(false);
     for (LONG did = InterlockedExchange(&callback.did, 0); did > 0; did--) ReportDid(false);
     systemUI->DeleteEventCallback(&callback);
+    g_callback = NULL;
     return status;
 }
 
@@ -396,9 +444,21 @@ void SensusApp::called(const QString &name, const QVariant &value) {
     SensusLog::Line(QLatin1String("Nothing handles app.call for ") + name);
 }
 
+void SensusApp::notificationButton(int id, int button) {
+    Q_UNUSED(id);
+    Q_UNUSED(button);
+}
+
 void SensusApp::setTitle(const QString &title) {
     m_title = title;
     if (g_tileApp) g_tileApp->setProperty("title", title);
+    SendTileText();
+}
+
+void SensusApp::setStatus(const QString &status) {
+    if (m_status == status) return;
+    m_status = status;
+    SendTileText();
 }
 
 QQuickView *SensusApp::view() {
@@ -415,4 +475,43 @@ void SensusApp::log(const char *format, ...) {
     va_start(args, format);
     SensusLog::Line(QString().vsprintf(format, args));
     va_end(args);
+}
+
+SensusNotification::SensusNotification(const QString &title, const QString &text)
+    : id(1), style(Banner), duration(Long), stay(false), title(title), text(text), layout(0) {}
+
+bool SensusNotification::show() const {
+    if (!g_callback || id < 1 || id > 255) return false;
+
+    // These have to exist until the request was sent
+    QByteArray main = title.toUtf8();
+    QByteArray sub = text.toUtf8();
+    QByteArray empty("");
+    QByteArray button[3];
+
+    QVICIF_BuiltInSystemUI_Message_Param param;
+    memset(&param, 0, sizeof(param));
+    param.NotificationId = (unsigned char)id;
+    param.HideTrigger = stay ? 0 : 2;
+    param.Duration = duration;
+    param.NotificationMethod = style;
+    param.PresentationType = layout;
+    for (int i = 0; i < 3; i++) {
+        button[i] = buttons.value(i).toUtf8();
+        param.ButtonText[i] = HmiText(button[i]);
+    }
+    param.MainText = HmiText(main);
+    param.SubText = HmiText(sub);
+    param.ExtraText = HmiText(empty);
+    param.IndicatorIconPath = HmiText(empty);
+
+    bool sent = QVICIFBuiltInSystemUI::GetInstance()->RequestNotificationMessage(param);
+    SensusLog::Line(QString::fromLatin1("Notification %1: style %2, layout %3, %4")
+        .arg(id).arg(int(style)).arg(layout).arg(QLatin1String(sent ? "sent" : "not sent")));
+    return sent;
+}
+
+bool SensusNotification::hide(int id) {
+    if (!g_callback || id < 1 || id > 255) return false;
+    return QVICIFBuiltInSystemUI::GetInstance()->RequestDiscardNotification((unsigned char)id);
 }

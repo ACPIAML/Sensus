@@ -37,9 +37,21 @@ And in CMakeLists.txt:
 - main.qml fills the tile below its title. "app" is the tile: app.title and app.call(name, value).
 - Q_OBJECT isn't supported, so use app.call to get from QML to C++. For the other way around, put
   a QQmlPropertyMap or a model in view()->rootContext(), in your constructor.
+- The HMI draws the tile while it's minimized: your icon, the title and one more line that you can
+  change with setStatus("...").
 - The log is \UH10\<exe name>.txt, with the time since startup in front of every line.
 
 See samples/qt for an example.
+
+Notifications are shown by the HMI, also when the app is minimized:
+
+    SensusNotification message("Could not start", "Restart your system");
+    message.style = SensusNotification::Dialog;     // Banner is the default
+    message.buttons << "Retry" << "Close";
+    message.show();
+
+notificationButton(id, button) in your class is called when a button is touched, the first one is 0.
+See samples/notifications, where you can try all of the options.
 
 To edit the QML in Qt Creator, open the .qmlproject (samples/qt/SampleQt.qmlproject, or Monitor's
 and Coconut Dumper's) with a desktop kit:

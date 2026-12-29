@@ -14,6 +14,38 @@
 #include <QtQuick/QtQuick>
 
 /*
+ * A message that the HMI shows for us, also when the app is minimized:
+ *
+ *     SensusNotification message("Could not start", "Restart your system");
+ *     message.buttons << "Retry";
+ *     message.show();
+ */
+class SensusNotification {
+public:
+    enum Style {
+        Banner = 0,     // at the top of the screen, and in the notification center
+        Dialog = 1,     // in the middle of the screen
+        Quiet = 2       // only in the notification center
+    };
+
+    enum Duration { Short, Medium, Long, ExtraLong };
+
+    explicit SensusNotification(const QString &title = QString(), const QString &text = QString());
+
+    bool show() const;              // true if it was sent, the HMI doesn't tell us if it's visible
+    static bool hide(int id);
+
+    int id;                         // 1 to 255. Showing the same one again replaces it
+    Style style;
+    Duration duration;
+    bool stay;                      // don't hide it after duration
+    QString title;
+    QString text;
+    QStringList buttons;            // up to 3, SensusApp::notificationButton is called for these
+    int layout;                     // Volvo's presentation type, 0 to 4. 1 and 3 have no buttons
+};
+
+/*
  * Everything here is called on the GUI thread, and all of it is optional.
  * The tile opens after the constructor returns, so do slow things in ready.
  */
@@ -28,11 +60,17 @@ public:
     virtual void minimized() {}
     virtual bool closing() { return true; } // return false if you have a thread that's still running
 
+    // One of the notification's buttons was touched, the first one is 0
+    virtual void notificationButton(int id, int button);
+
     // app.call("name", value) in QML ends up here
     virtual void called(const QString &name, const QVariant &value);
 
+    // The two lines on the tile while it's minimized, the title is also at the top when it's open
     void setTitle(const QString &title);
+    void setStatus(const QString &status);
     QString title() const { return m_title; }
+    QString status() const { return m_status; }
 
     static QQuickView *view();          // for the engine and rootContext
     static QQuickItem *page();          // the root of main.qml, NULL until it's ready
@@ -42,6 +80,7 @@ public:
 
 private:
     QString m_title;
+    QString m_status;
 
     SensusApp(const SensusApp &);
     SensusApp &operator=(const SensusApp &);

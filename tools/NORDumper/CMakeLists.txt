@@ -6,7 +6,7 @@ sensus_add_package_monitor(NORDumper
     PACKAGE_ID 0x0000011A
     PART_NUMBER NORD0001AA
     NAME "NORDumper2"
-    VERSION 100108
+    VERSION 100109
     ICON icon.png
     TILE_ICON tile.png
 )
