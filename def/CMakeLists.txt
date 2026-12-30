@@ -18,9 +18,6 @@ function(make_lib NAME LIB)
 
     add_dependencies(Sensus::${NAME} generate_${NAME})
 
-    # we should install within the SDK's arm folder
-    install(FILES "${LIB}" DESTINATION Lib/arm)
-    set_property(GLOBAL APPEND PROPERTY SDK_LIBRARIES "${NAME}")
 endfunction()
 
 foreach(FILENAME ${DEF_FILES})
@@ -35,11 +32,16 @@ foreach(FILENAME ${DEF_FILES})
     )
 
     make_lib("${NAME}" "${LIB}")
+
+    # we should install within the SDK's arm folder
+    install(FILES "${LIB}" DESTINATION Lib/arm)
+    set_property(GLOBAL APPEND PROPERTY SDK_LIBRARIES "${NAME}")
 endforeach()
 
 # now that that's done, we also have to add one other thing
 # we source coredll from the Toradex SDK, and it's good enough to work here.
 # TODO this is not Linux ready
+# It isn't installed, cmake/SensusConfig.cmake.in takes it from there too
 set(COREDLL "${CE_SDK}/public/common/exp/lib/ARMV7/retail/coredll.lib")
 make_lib("coredll" "${COREDLL}")
 

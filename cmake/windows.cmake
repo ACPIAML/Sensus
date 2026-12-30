@@ -1,5 +1,16 @@
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")
-set(CE_SDK "C:/WINCE700" CACHE STRING "Windows CE SDK path")
+
+if (DEFINED ENV{SENSUS_CE_SDK})
+    file(TO_CMAKE_PATH "$ENV{SENSUS_CE_SDK}" _CE_SDK)
+else()
+    set(_CE_SDK "C:/WINCE700")
+endif()
+set(CE_SDK "${_CE_SDK}" CACHE STRING "Windows CE SDK path")
+
+# In the installed SDK this file is next to its package, so find_package(Sensus) finds it
+if (EXISTS "${CMAKE_CURRENT_LIST_DIR}/SensusConfig.cmake")
+    set(Sensus_DIR "${CMAKE_CURRENT_LIST_DIR}" CACHE PATH "Sensus SDK")
+endif()
 
 set(CMAKE_USER_MAKE_RULES_OVERRIDE "${CMAKE_CURRENT_LIST_DIR}/overrides.cmake")
 

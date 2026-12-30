@@ -53,8 +53,8 @@ Notifications are shown by the HMI, also when the app is minimized:
 notificationButton(id, button) in your class is called when a button is touched, the first one is 0.
 See samples/notifications, where you can try all of the options.
 
-To edit the QML in Qt Creator, open the .qmlproject (samples/qt/SampleQt.qmlproject, or Monitor's
-and Coconut Dumper's) with a desktop kit:
+To edit the QML in Qt Creator, open the .qmlproject (samples/qt/SampleQt.qmlproject, or
+Monitor's) with a desktop kit:
 - qml/main.qml is the page that goes in the car. Open that one in Design mode, and build the
   package again after saving.
 - Run shows the page in its tile on your PC, using preview.qml in place of the C++.

@@ -1,21 +1,67 @@
 @PACKAGE_INIT@
 
-include("${CMAKE_CURRENT_LIST_DIR}/package.cmake")
+# Made for find_package(Sensus). Use Lib/cmake/Sensus/windows.cmake as the toolchain file.
 
+if (NOT CMAKE_SYSTEM_NAME STREQUAL "Sensus")
+    message(FATAL_ERROR "Sensus: use -DCMAKE_TOOLCHAIN_FILE=\"${CMAKE_CURRENT_LIST_DIR}/windows.cmake\"")
+endif()
+
+set(_SDK_INCLUDE "${PACKAGE_PREFIX_DIR}/Include")
+set(_SDK_LIB "${PACKAGE_PREFIX_DIR}/Lib/arm")
 set(_SDK_LIBRARIES "@SDK_LIBRARIES@")
 
 foreach(NAME IN LISTS _SDK_LIBRARIES)
-    if(NOT TARGET Sensus::${NAME})
+    if (NOT TARGET Sensus::${NAME})
         add_library(Sensus::${NAME} SHARED IMPORTED)
-
         set_target_properties(Sensus::${NAME} PROPERTIES
-            IMPORTED_IMPLIB
-                "${PACKAGE_PREFIX_DIR}/Lib/arm/${NAME}.lib"
-
-            INTERFACE_INCLUDE_DIRECTORIES
-                "${PACKAGE_PREFIX_DIR}/Include"
+            IMPORTED_IMPLIB "${_SDK_LIB}/${NAME}.lib"
+            INTERFACE_INCLUDE_DIRECTORIES "${_SDK_INCLUDE}"
         )
     endif()
 endforeach()
 
+if (NOT TARGET Sensus::coredll)
+    # this one comes from the Windows CE SDK
+    add_library(Sensus::coredll SHARED IMPORTED)
+    set_target_properties(Sensus::coredll PROPERTIES
+        IMPORTED_IMPLIB "${CE_SDK}/public/common/exp/lib/ARMV7/retail/coredll.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${_SDK_INCLUDE}"
+    )
+endif()
+
+if (NOT TARGET Sensus::QtHeaders)
+    set(SENSUS_QT_DIR "${PACKAGE_PREFIX_DIR}/Qt/qtbase")
+    set(SENSUS_QTDECLARATIVE_DIR "${PACKAGE_PREFIX_DIR}/Qt/qtdeclarative")
+    include("${CMAKE_CURRENT_LIST_DIR}/qt.cmake")
+endif()
+
+if (NOT TARGET Sensus::minicrt)
+    add_library(Sensus::minicrt STATIC IMPORTED)
+    set_target_properties(Sensus::minicrt PROPERTIES
+        IMPORTED_LOCATION "${_SDK_LIB}/minicrt.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${_SDK_INCLUDE}"
+        INTERFACE_LINK_LIBRARIES "Sensus::runtime"
+    )
+
+    # Keep these the same as in qt-sdk/app and qt-sdk/monitor
+    add_library(Sensus::QtApp STATIC IMPORTED)
+    set_target_properties(Sensus::QtApp PROPERTIES
+        IMPORTED_LOCATION "${_SDK_LIB}/SensusQtApp.lib"
+        INTERFACE_INCLUDE_DIRECTORIES "${_SDK_INCLUDE}"
+        INTERFACE_COMPILE_DEFINITIONS "QT_NO_EXCEPTIONS"
+        INTERFACE_LINK_LIBRARIES "Sensus::minicrt;Sensus::QtHeaders;Sensus::Qt5Core;Sensus::Qt5Gui;Sensus::Qt5Qml;Sensus::Qt5Quick;Sensus::QtVictoriaIF"
+    )
+
+    add_library(Sensus::Monitor STATIC IMPORTED)
+    set_target_properties(Sensus::Monitor PROPERTIES
+        IMPORTED_LOCATION "${_SDK_LIB}/SensusMonitor.lib"
+        INTERFACE_LINK_LIBRARIES "Sensus::QtApp"
+    )
+endif()
+
+set(SENSUS_MONITOR_DIR "${PACKAGE_PREFIX_DIR}/Monitor")
+include("${CMAKE_CURRENT_LIST_DIR}/package.cmake")
+
+unset(_SDK_INCLUDE)
+unset(_SDK_LIB)
 unset(_SDK_LIBRARIES)

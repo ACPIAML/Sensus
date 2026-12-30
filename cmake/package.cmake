@@ -276,11 +276,15 @@ function(sensus_add_package_monitor TARGET)
         message(FATAL_ERROR "sensus_add_package_monitor: ${TARGET} is not a target")
     endif()
     if (NOT TARGET Sensus::Monitor)
-        message(FATAL_ERROR "sensus_add_package_monitor: Sensus::Monitor isn't available, the installed SDK doesn't have it yet")
+        message(FATAL_ERROR "sensus_add_package_monitor: Sensus::Monitor isn't available")
     endif()
 
     # Checks the arguments too
-    get_target_property(MONITOR_DIR Sensus::Monitor SOURCE_DIR)
+    if (DEFINED SENSUS_MONITOR_DIR)
+        set(MONITOR_DIR "${SENSUS_MONITOR_DIR}")
+    else()
+        get_target_property(MONITOR_DIR Sensus::Monitor SOURCE_DIR)
+    endif()
     sensus_add_package(${TARGET} ${ARGN} DIRECTORIES "${MONITOR_DIR}/qml" "${MONITOR_DIR}/fonts")
 
     # Monitor is compiled once for all apps, so the name has to come from the app
