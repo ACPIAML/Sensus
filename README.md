@@ -55,4 +55,4 @@ sensus_add_package(MyApp ...)
 
 ## AI usage
 
-AI was used partially during development of SDK. I marked files it touched.
+AI was used during development of SDK.

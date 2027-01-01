@@ -35,7 +35,8 @@ if (SENSUS_BUILD_APPS)
     add_subdirectory("tools")
 
     # for some testing stuff I have available
-    file(GLOB APPS "apps/*/CMakeLists.txt")
+    # these folders are not in the repository, see .gitignore
+    file(GLOB APPS "apps/*/CMakeLists.txt" "local/*/CMakeLists.txt")
     foreach(APP_FILE ${APPS})
         get_filename_component(APP_DIR "${APP_FILE}" DIRECTORY)
         add_subdirectory("${APP_DIR}")

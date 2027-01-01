@@ -3,11 +3,6 @@ apps/
 .qtcreator/
 .vscode/
 
-# Samples that are only on this PC
-samples/explorer/
-samples/internet/
-samples/window/
-samples/dim/
-samples/dimimage/
-samples/dimwarning/
+# Samples and tools that are only on this PC
+local/
 *.qmlproject.user*
