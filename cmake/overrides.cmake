@@ -17,7 +17,14 @@ set(CMAKE_C_LINK_EXECUTABLE
 
 set(CMAKE_CXX_LINK_EXECUTABLE
     "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> <LINK_FLAGS> <LINK_LIBRARIES>")
-    
+
+# same for DLLs, otherwise CMake wants to add a manifest and makes them for normal Windows
+foreach(_LANG C CXX)
+    set(CMAKE_${_LANG}_CREATE_SHARED_LIBRARY
+        "<CMAKE_LINKER> /nologo <OBJECTS> /out:<TARGET> /implib:<TARGET_IMPLIB> /dll /SUBSYSTEM:WINDOWSCE,7.00 <LINK_FLAGS> <LINK_LIBRARIES>")
+    set(CMAKE_${_LANG}_CREATE_SHARED_MODULE "${CMAKE_${_LANG}_CREATE_SHARED_LIBRARY}")
+endforeach()
+
 # a new build folder gets its flags from _INIT, an existing one has them cached already
 string(REPLACE "/EHsc" "" CMAKE_CXX_FLAGS_INIT "${CMAKE_CXX_FLAGS_INIT}")
 if (DEFINED CMAKE_CXX_FLAGS)

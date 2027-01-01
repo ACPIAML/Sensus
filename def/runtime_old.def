@@ -1,0 +1,19 @@
+LIBRARY coredll.dll
+EXPORTS
+    memcpy @1044 NONAME
+    memset @1047 NONAME
+    wcslen @63 NONAME
+    strcmp @1065 NONAME
+    strlen @1068 NONAME
+    __rt_sdiv @2005 NONAME
+    __rt_udiv @2008 NONAME
+    ??2@YAPAXI@Z @1095 NONAME
+    ??3@YAXPAX@Z @1094 NONAME
+    malloc @1041 NONAME
+    free @1018 NONAME
+    _snwprintf @1096 NONAME
+    memcmp @1043 NONAME
+    wcscmp @60 NONAME
+    __rt_udiv64by64 @2002 NONAME
+    __rt_urem64by64 @2003 NONAME
+    

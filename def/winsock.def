@@ -1,0 +1,35 @@
+LIBRARY winsock
+EXPORTS
+    EnumProtocolsW @1
+    WSACleanup @2
+    WSAIoctl @3
+    WSAStartup @4
+    WsControl @5
+    __WSAFDIsSet @6
+    accept @7
+    bind @8
+    closesocket @9
+    connect @10
+    gethostbyaddr @11
+    gethostbyname @12
+    gethostname @13
+    getpeername @14
+    getsockname @15
+    getsockopt @16
+    htonl @17
+    htons @18
+    inet_addr @19
+    inet_ntoa @20
+    ioctlsocket @21
+    listen @22
+    ntohl @23
+    ntohs @24
+    recv @25
+    recvfrom @26
+    select @27
+    send @28
+    sendto @29
+    sethostname @30
+    setsockopt @31
+    shutdown @32
+    socket @33

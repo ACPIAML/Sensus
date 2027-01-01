@@ -9,4 +9,5 @@ samples/internet/
 samples/window/
 samples/dim/
 samples/dimimage/
+samples/dimwarning/
 *.qmlproject.user*
